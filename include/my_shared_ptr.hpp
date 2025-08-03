@@ -5,41 +5,57 @@
 template <typename T>
 class MySharedPtr {
     private:
-    T* m_ptr;
-    size_t* m_ref_count;
+    struct ControlBlock {
+        T* ptr;
+        size_t ref_count;
 
-    void release() {
-        if (m_ref_count && --(*m_ref_count) == 0) {
-            delete m_ptr;
-            delete m_ref_count;
+        explicit ControlBlock(T* p) 
+            :   ptr(p), ref_count(1) {}
+        ~ControlBlock() {
+            delete ptr;
+        }
+    };
+
+    ControlBlock* m_ctrl;
+
+    public:
+    // Constructor
+    explicit MySharedPtr(T* ptr = nullptr) {
+        if (ptr) {
+            m_ctrl = new ControlBlock(ptr);
+        } else {
+            m_ctrl = nullptr;
         }
     }
 
-    public:
-    explicit MySharedPtr(T* ptr = nullptr)
-        :   m_ptr(ptr), m_ref_count(ptr ? new size_t(1) : nullptr) {}
-
     // Copy Constructor
     MySharedPtr(const MySharedPtr& other)
-        :   m_ptr(other.m_ptr), m_ref_count(other.m_ref_count) {
-            if (m_ref_count) ++(*m_ref_count);
+        :   m_ctrl(other.m_ctrl) {
+            if (m_ctrl) ++m_ctrl->ref_count;
         }
 
     // Move Constructor
     MySharedPtr(MySharedPtr&& other) noexcept
-        :   m_ptr(other.m_ptr), m_ref_count(other.m_ref_count) {
-            other.m_ptr = nullptr;
-            other.m_ref_count = nullptr;
+        :   m_ctrl(other.m_ctrl) {
+            other.m_ctrl = nullptr;
         }
 
     // Copy Assignment
     MySharedPtr& operator=(const MySharedPtr& other) {
         if (this != &other) {
             release();  // Release current resource
-            m_ptr = other.m_ptr;
-            m_ref_count = other.m_ref_count;
-            other.m_ptr = nullptr;
-            other.m_ref_count = nullptr;
+            m_ctrl = other.m_ctrl;
+            if (m_ctrl) ++m_ctrl->ref_count;
+        }
+        return *this;
+    }
+
+    // Move Assignment
+    MySharedPtr& operator=(MySharedPtr&& other) noexcept {
+        if (this != &other) {
+            release();
+            m_ctrl = other.m_ctrl;
+            other.m_ctrl = nullptr;
         }
         return *this;
     }
@@ -49,35 +65,55 @@ class MySharedPtr {
         release();
     }
 
+    void release() {
+        if (m_ctrl) {
+            if (--m_ctrl->ref_count == 0) {
+                delete m_ctrl;
+            }
+            m_ctrl = nullptr;
+        }
+    }
+
     // Dereference operators
     T& operator*() const {
-        if (!m_ptr) throw std::runtime_error("Dereferencing nullptr");
-        return *m_ptr;
+        if (!m_ctrl || !m_ctrl->ptr) throw std::runtime_error("Dereferencing nullptr");
+        return *(m_ctrl->ptr);
     }
 
     T* operator->() const {
-        return m_ptr;
+        return m_ctrl ? m_ctrl->ptr : nullptr;
     }
 
     // Accessors
     size_t use_count() const {
-        return m_ref_count ? *m_ref_count : 0;
+        return m_ctrl ? m_ctrl->ref_count : nullptr;
     }
 
     T* get() const {
-        return m_ptr;
+        return m_ctrl ? m_ctrl->ptr : nullptr;
     }
 
     // Reset to a new pointer
     void reset(T* ptr = nullptr) {
         release();
-        m_ptr = ptr;
-        m_ref_count = ptr ? new size_t(1) : nullptr;
+        if (ptr)
+            m_ctrl = new ControlBlock(ptr);
+        else
+            m_ctrl = nullptr;
     }
 
     // Swap
     void swap(MySharedPtr& other) noexcept {
-        std::swap(m_ptr, other.m_ptr);
-        std::swap(m_ref_count, other.m_ref_count);
+        std::swap(m_ctrl, other.m_ctrl);
     }
 };
+
+int main() {
+    MySharedPtr<int> p1(new int(42));
+    {
+        MySharedPtr<int> p2 = p1;
+        std::cout << "Count: " << p1.use_count() << "\n"; // 2
+    }
+    std::cout << "Count: " << p1.use_count() << "\n"; // 1
+    std::cout << "*p1 = " << *p1 << "\n"; // 42
+}
