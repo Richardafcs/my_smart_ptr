@@ -3,17 +3,18 @@
 #include <stdexcept> // for std::runtime_error
 #include <atomic>
 
-template <typename T>
+template <typename T, typename Deleter = std::default_delete<T>>
 class MySharedPtr {
     private:
     struct ControlBlock {
         T* ptr;
         std::atomic<size_t> ref_count;
+        Deleter deleter;
 
-        explicit ControlBlock(T* p) 
-            :   ptr(p), ref_count(1) {}
+        explicit ControlBlock(T* p, Deleter d) 
+            :   ptr(p), ref_count(1), deleter(d) {}
         ~ControlBlock() {
-            delete ptr;
+            if (ptr) deleter(ptr);
         }
     };
 
@@ -21,9 +22,9 @@ class MySharedPtr {
 
     public:
     // Constructor
-    explicit MySharedPtr(T* ptr = nullptr) {
+    explicit MySharedPtr(T* ptr = nullptr, Deleter deleter = Deleter()) {
         if (ptr) {
-            m_ctrl = new ControlBlock(ptr);
+            m_ctrl = new ControlBlock(ptr, deleter);
         } else {
             m_ctrl = nullptr;
         }
@@ -69,7 +70,7 @@ class MySharedPtr {
     void release() {
         if (m_ctrl) {
             if (--m_ctrl->ref_count == 0) {
-                delete m_ctrl;
+                deleter(m_ctrl);
             }
             m_ctrl = nullptr;
         }
@@ -109,12 +110,11 @@ class MySharedPtr {
     }
 };
 
+void custom_delete(int* p) {
+    std::cout << "[custom delete] deleting " << *p << "\n";
+    delete p;
+}
+
 int main() {
-    MySharedPtr<int> p1(new int(42));
-    {
-        MySharedPtr<int> p2 = p1;
-        std::cout << "Count: " << p1.use_count() << "\n"; // 2
-    }
-    std::cout << "Count: " << p1.use_count() << "\n"; // 1
-    std::cout << "*p1 = " << *p1 << "\n"; // 42
+    MySharedPtr<int, decltype(&custom_delete)> p(new int(99), &custom_delete);
 }
