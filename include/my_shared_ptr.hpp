@@ -1,13 +1,14 @@
 #include <iostream>
 #include <utility>  // for std::swap
 #include <stdexcept> // for std::runtime_error
+#include <atomic>
 
 template <typename T>
 class MySharedPtr {
     private:
     struct ControlBlock {
         T* ptr;
-        size_t ref_count;
+        std::atomic<size_t> ref_count;
 
         explicit ControlBlock(T* p) 
             :   ptr(p), ref_count(1) {}
