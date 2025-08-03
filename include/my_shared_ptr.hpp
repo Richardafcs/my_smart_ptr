@@ -1,24 +1,52 @@
+#ifndef MY_SHARED_PTR_HPP
+#define MY_SHARED_PTR_HPP
+
 #include <iostream>
 #include <utility>  // for std::swap
 #include <stdexcept> // for std::runtime_error
 #include <atomic>
 
 template <typename T, typename Deleter = std::default_delete<T>>
+class MySharedPtr;
+
+template <typename T, typename Deleter = std::default_delete<T>>
+class MyWeakPtr;
+
+template <typename T, typename Deleter>
 class MySharedPtr {
     private:
     struct ControlBlock {
         T* ptr;
-        std::atomic<size_t> ref_count;
+        std::atomic<size_t> shared_count;
+        std::atomic<size_t> weak_count;
         Deleter deleter;
 
         explicit ControlBlock(T* p, Deleter d) 
-            :   ptr(p), ref_count(1), deleter(d) {}
-        ~ControlBlock() {
-            if (ptr) deleter(ptr);
+            :   ptr(p), shared_count(1), weak_count(0), deleter(d) {}
+
+        void destory() {
+            if (ptr) {
+                deleter(ptr);
+                ptr = nullptr;
+            }
         }
+        ~ControlBlock() = default; // cleanup happens via counters
     };
 
     ControlBlock* m_ctrl;
+
+    void release() {
+        if (m_ctrl && --m_ctrl->shared_count == 0) {
+            m_ctrl->destory();
+            if (--m_ctrl->weak_count == 0) {
+                delete m_ctrl;
+            }
+            m_ctrl = nullptr;
+        }
+    }
+
+    // Allow MyWeakPtr to access internals
+    friend class MyWeakPtr<T, Deleter>;
 
     public:
     // Constructor
@@ -33,7 +61,7 @@ class MySharedPtr {
     // Copy Constructor
     MySharedPtr(const MySharedPtr& other)
         :   m_ctrl(other.m_ctrl) {
-            if (m_ctrl) ++m_ctrl->ref_count;
+            if (m_ctrl) ++m_ctrl->shared_count;
         }
 
     // Move Constructor
@@ -67,15 +95,6 @@ class MySharedPtr {
         release();
     }
 
-    void release() {
-        if (m_ctrl) {
-            if (--m_ctrl->ref_count == 0) {
-                delete m_ctrl;
-            }
-            m_ctrl = nullptr;
-        }
-    }
-
     // Dereference operators
     T& operator*() const {
         if (!m_ctrl || !m_ctrl->ptr) throw std::runtime_error("Dereferencing nullptr");
@@ -88,7 +107,7 @@ class MySharedPtr {
 
     // Accessors
     size_t use_count() const {
-        return m_ctrl ? m_ctrl->ref_count.load() : nullptr;
+        return m_ctrl ? m_ctrl->shared_count.load() : 0;
     }
 
     T* get() const {
@@ -108,13 +127,50 @@ class MySharedPtr {
     void swap(MySharedPtr& other) noexcept {
         std::swap(m_ctrl, other.m_ctrl);
     }
+
+    bool unique() const {
+        return use_count() == 1;
+    }
 };
 
-void custom_delete(int* p) {
-    std::cout << "[custom delete] deleting " << *p << "\n";
-    delete p;
-}
+template <typename T, typename Deleter>
+class MyWeakPtr {
+    private:
+    using ControlBlock = typename MySharedPtr<T, Deleter>::ControlBlock;
+    ControlBlock* m_ctrl;
 
-int main() {
-    MySharedPtr<int, decltype(&custom_delete)> p(new int(99), &custom_delete);
-}
+    public:
+    MyWeakPtr() : m_ctrl(nullptr) {}
+
+    MyWeakPtr(const MySharedPtr<T, Deleter>& shared)
+        :   m_ctrl(shared.m_ctrl) {
+            if (m_ctrl) ++m_ctrl->weak_count;
+        }
+    
+    MyWeakPtr(const MyWeakPtr& other)
+        :   m_ctrl(other.m_ctrl) {
+            if (m_ctrl) ++m_ctrl->weak_count;
+        }
+
+    ~MyWeakPtr() {
+        if (m_ctrl && --m_ctrl->weak_count == 0 && m_ctrl->shared_count == 0) 
+        delete m_ctrl;
+    }
+
+    MySharedPtr<T, Deleter> lock() const {
+        if (m_ctrl && m_ctrl->shared_count > 0) {
+            return MySharedPtr<T, Deleter>(*this); // promotes to shared
+        }
+        return MySharedPtr<T, Deleter>(); // nullptr
+    }
+
+    size_t use_count() const {
+        return m_ctrl ? m_ctrl->shared_count.load() : 0;
+    }
+
+    bool expired() const {
+        return use_count() == 0;
+    }
+};
+
+#endif

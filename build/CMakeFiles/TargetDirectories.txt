@@ -1,0 +1,4 @@
+/Users/richardhuang/Desktop/C/C++/pointer and vector/MySharedPtr/build/CMakeFiles/run_tests.dir
+/Users/richardhuang/Desktop/C/C++/pointer and vector/MySharedPtr/build/CMakeFiles/run_benchmark.dir
+/Users/richardhuang/Desktop/C/C++/pointer and vector/MySharedPtr/build/CMakeFiles/edit_cache.dir
+/Users/richardhuang/Desktop/C/C++/pointer and vector/MySharedPtr/build/CMakeFiles/rebuild_cache.dir
