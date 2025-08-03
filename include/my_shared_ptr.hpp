@@ -70,7 +70,7 @@ class MySharedPtr {
     void release() {
         if (m_ctrl) {
             if (--m_ctrl->ref_count == 0) {
-                deleter(m_ctrl);
+                delete m_ctrl;
             }
             m_ctrl = nullptr;
         }
@@ -83,12 +83,12 @@ class MySharedPtr {
     }
 
     T* operator->() const {
-        return m_ctrl ? m_ctrl->ptr : nullptr;
+        return get();
     }
 
     // Accessors
     size_t use_count() const {
-        return m_ctrl ? m_ctrl->ref_count : nullptr;
+        return m_ctrl ? m_ctrl->ref_count.load() : nullptr;
     }
 
     T* get() const {
@@ -96,10 +96,10 @@ class MySharedPtr {
     }
 
     // Reset to a new pointer
-    void reset(T* ptr = nullptr) {
+    void reset(T* ptr = nullptr, Deleter deleter = Deleter()) {
         release();
         if (ptr)
-            m_ctrl = new ControlBlock(ptr);
+            m_ctrl = new ControlBlock(ptr, deleter);
         else
             m_ctrl = nullptr;
     }
